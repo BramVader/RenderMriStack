@@ -65,19 +65,16 @@ namespace RenderMriStack
 
         private int _vertexBufferObject;
 
-        private int _vaoModel;
+        private int vaoModel;
 
-        private int _vaoLamp;
+        private Shader modelShader;
 
-        private Shader _lampShader;
+        private Camera camera;
 
-        private Shader _lightingShader;
+        private Vector2 lastPos;
 
-        private Camera _camera;
+        private float angX, angY, dist = 6f;
 
-        private bool _firstMove = true;
-
-        private Vector2 _lastPos;
 
         public Window(GameWindowSettings gameWindowSettings, NativeWindowSettings nativeWindowSettings)
             : base(gameWindowSettings, nativeWindowSettings)
@@ -96,32 +93,26 @@ namespace RenderMriStack
             GL.BindBuffer(BufferTarget.ArrayBuffer, _vertexBufferObject);
             GL.BufferData(BufferTarget.ArrayBuffer, _vertices.Length * sizeof(float), _vertices, BufferUsageHint.StaticDraw);
 
-            _lightingShader = new Shader("Shaders/shader.vert", "Shaders/lighting.frag");
-            _lampShader = new Shader("Shaders/shader.vert", "Shaders/shader.frag");
-
+            modelShader = new Shader("Shaders/model.vert", "Shaders/model.frag");
             {
-                _vaoModel = GL.GenVertexArray();
-                GL.BindVertexArray(_vaoModel);
+                vaoModel = GL.GenVertexArray();
+                GL.BindVertexArray(vaoModel);
 
-                var positionLocation = _lightingShader.GetAttribLocation("aPos");
+                var positionLocation = modelShader.GetAttribLocation("aPos");
                 GL.EnableVertexAttribArray(positionLocation);
                 GL.VertexAttribPointer(positionLocation, 3, VertexAttribPointerType.Float, false, 6 * sizeof(float), 0);
 
-                var normalLocation = _lightingShader.GetAttribLocation("aNormal");
+                var normalLocation = modelShader.GetAttribLocation("aNormal");
                 GL.EnableVertexAttribArray(normalLocation);
                 GL.VertexAttribPointer(normalLocation, 3, VertexAttribPointerType.Float, false, 6 * sizeof(float), 3 * sizeof(float));
             }
             
+            camera = new Camera
             {
-                _vaoLamp = GL.GenVertexArray();
-                GL.BindVertexArray(_vaoLamp);
-
-                var positionLocation = _lampShader.GetAttribLocation("aPos");
-                GL.EnableVertexAttribArray(positionLocation);
-                GL.VertexAttribPointer(positionLocation, 3, VertexAttribPointerType.Float, false, 6 * sizeof(float), 0);
-            }
-
-            _camera = new Camera(Vector3.UnitZ * 3, Size.X / (float)Size.Y);
+                From = Vector3.UnitZ * 3,
+                AspectRatio = Size.X / (float)Size.Y,
+                Fov = 20
+            };
 
             CursorState = CursorState.Grabbed;
         }
@@ -132,22 +123,22 @@ namespace RenderMriStack
 
             GL.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
 
-            GL.BindVertexArray(_vaoModel);
+            GL.BindVertexArray(vaoModel);
 
-            _lightingShader.Use();
+            modelShader.Use();
 
-            _lightingShader.SetMatrix4("model", Matrix4.Identity);
-            _lightingShader.SetMatrix4("view", _camera.GetViewMatrix());
-            _lightingShader.SetMatrix4("projection", _camera.GetProjectionMatrix());
+            modelShader.SetMatrix4("model", Matrix4.Identity);
+            modelShader.SetMatrix4("view", camera.ViewMatrix);
+            modelShader.SetMatrix4("projection", camera.ProjectionMatrix);
 
-            _lightingShader.SetVector3("viewPos", _camera.Position);
+            modelShader.SetVector3("viewPos", camera.From);
 
             // Here we set the material values of the cube, the material struct is just a container so to access
             // the underlying values we simply type "material.value" to get the location of the uniform
-            _lightingShader.SetVector3("material.ambient", new Vector3(1.0f, 0.5f, 0.31f));
-            _lightingShader.SetVector3("material.diffuse", new Vector3(1.0f, 0.5f, 0.31f));
-            _lightingShader.SetVector3("material.specular", new Vector3(0.5f, 0.5f, 0.5f));
-            _lightingShader.SetFloat("material.shininess", 32.0f);
+            modelShader.SetVector3("material.ambient", new Vector3(1.0f, 0.5f, 0.31f));
+            modelShader.SetVector3("material.diffuse", new Vector3(1.0f, 0.5f, 0.31f));
+            modelShader.SetVector3("material.specular", new Vector3(0.5f, 0.5f, 0.5f));
+            modelShader.SetFloat("material.shininess", 32.0f);
 
             // This is where we change the lights color over time using the sin function
             Vector3 lightColor;
@@ -160,24 +151,10 @@ namespace RenderMriStack
             Vector3 ambientColor = lightColor * new Vector3(0.2f);
             Vector3 diffuseColor = lightColor * new Vector3(0.5f);
 
-            _lightingShader.SetVector3("light.position", _lightPos);
-            _lightingShader.SetVector3("light.ambient", ambientColor);
-            _lightingShader.SetVector3("light.diffuse", diffuseColor);
-            _lightingShader.SetVector3("light.specular", new Vector3(1.0f, 1.0f, 1.0f));
-
-            GL.DrawArrays(PrimitiveType.Triangles, 0, 36);
-
-            GL.BindVertexArray(_vaoLamp);
-
-            _lampShader.Use();
-
-            Matrix4 lampMatrix = Matrix4.Identity;
-            lampMatrix *= Matrix4.CreateScale(0.2f);
-            lampMatrix *= Matrix4.CreateTranslation(_lightPos);
-
-            _lampShader.SetMatrix4("model", lampMatrix);
-            _lampShader.SetMatrix4("view", _camera.GetViewMatrix());
-            _lampShader.SetMatrix4("projection", _camera.GetProjectionMatrix());
+            modelShader.SetVector3("light.position", _lightPos);
+            modelShader.SetVector3("light.ambient", ambientColor);
+            modelShader.SetVector3("light.diffuse", diffuseColor);
+            modelShader.SetVector3("light.specular", new Vector3(1.0f, 1.0f, 1.0f));
 
             GL.DrawArrays(PrimitiveType.Triangles, 0, 36);
 
@@ -200,49 +177,36 @@ namespace RenderMriStack
                 Close();
             }
 
-            const float cameraSpeed = 1.5f;
-            const float sensitivity = 0.2f;
+            const float sensitivity = 0.01f;
 
             if (input.IsKeyDown(Keys.W))
             {
-                _camera.Position += _camera.Front * cameraSpeed * (float)e.Time; // Forward
+                dist = Math.Max(dist *= 0.999f, 2f);
             }
             if (input.IsKeyDown(Keys.S))
             {
-                _camera.Position -= _camera.Front * cameraSpeed * (float)e.Time; // Backwards
-            }
-            if (input.IsKeyDown(Keys.A))
-            {
-                _camera.Position -= _camera.Right * cameraSpeed * (float)e.Time; // Left
-            }
-            if (input.IsKeyDown(Keys.D))
-            {
-                _camera.Position += _camera.Right * cameraSpeed * (float)e.Time; // Right
-            }
-            if (input.IsKeyDown(Keys.Space))
-            {
-                _camera.Position += _camera.Up * cameraSpeed * (float)e.Time; // Up
-            }
-            if (input.IsKeyDown(Keys.LeftShift))
-            {
-                _camera.Position -= _camera.Up * cameraSpeed * (float)e.Time; // Down
+                dist = Math.Min(dist /= 0.999f, 10f);
             }
 
             var mouse = MouseState;
-
-            if (_firstMove)
+            if (IsAnyMouseButtonDown)
             {
-                _lastPos = new Vector2(mouse.X, mouse.Y);
-                _firstMove = false;
+                var deltaX = (mouse.X - lastPos.X) * sensitivity;
+                var deltaY = (mouse.Y - lastPos.Y) * sensitivity;
+                lastPos = new Vector2(mouse.X, mouse.Y);
+
+                angX += deltaX;
+                angY += deltaY;
+
+                camera.From = dist * new Vector3(
+                    (float)(Math.Cos(angX + deltaX) * Math.Sin(angY + deltaY)),
+                    (float)(Math.Sin(angX + deltaX) * Math.Sin(angY + deltaY)),
+                    (float)(Math.Cos(angY + deltaY))
+                );
             }
             else
             {
-                var deltaX = mouse.X - _lastPos.X;
-                var deltaY = mouse.Y - _lastPos.Y;
-                _lastPos = new Vector2(mouse.X, mouse.Y);
-
-                _camera.Yaw += deltaX * sensitivity;
-                _camera.Pitch -= deltaY * sensitivity;
+                lastPos = new Vector2(mouse.X, mouse.Y);
             }
         }
 
@@ -250,7 +214,7 @@ namespace RenderMriStack
         {
             base.OnMouseWheel(e);
 
-            _camera.Fov -= e.OffsetY;
+            camera.Fov -= e.OffsetY;
         }
 
         protected override void OnResize(ResizeEventArgs e)
@@ -258,7 +222,7 @@ namespace RenderMriStack
             base.OnResize(e);
 
             GL.Viewport(0, 0, Size.X, Size.Y);
-            _camera.AspectRatio = Size.X / (float)Size.Y;
+            camera.AspectRatio = Size.X / (float)Size.Y;
         }
     }
 }
