@@ -11,7 +11,7 @@ namespace RenderMriStack
             var nativeWindowSettings = new NativeWindowSettings()
             {
                 ClientSize = new Vector2i(800, 600),
-                Title = "RenderMriStack - Materials",
+                Title = "RenderMriStack",
                 // This is needed to run on macos
                 Flags = ContextFlags.ForwardCompatible,
             };

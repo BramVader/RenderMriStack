@@ -117,6 +117,7 @@ namespace RenderMriStack
             CursorState = CursorState.Grabbed;
         }
 
+
         protected override void OnRenderFrame(FrameEventArgs e)
         {
             base.OnRenderFrame(e);
@@ -136,7 +137,7 @@ namespace RenderMriStack
             // Here we set the material values of the cube, the material struct is just a container so to access
             // the underlying values we simply type "material.value" to get the location of the uniform
             modelShader.SetVector3("material.ambient", new Vector3(1.0f, 0.5f, 0.31f));
-            modelShader.SetVector3("material.diffuse", new Vector3(1.0f, 0.5f, 0.31f));
+            //modelShader.SetVector3("material.diffuse", new Vector3(1.0f, 0.5f, 0.31f));
             modelShader.SetVector3("material.specular", new Vector3(0.5f, 0.5f, 0.5f));
             modelShader.SetFloat("material.shininess", 32.0f);
 
@@ -153,7 +154,7 @@ namespace RenderMriStack
 
             modelShader.SetVector3("light.position", _lightPos);
             modelShader.SetVector3("light.ambient", ambientColor);
-            modelShader.SetVector3("light.diffuse", diffuseColor);
+            //modelShader.SetVector3("light.diffuse", diffuseColor);
             modelShader.SetVector3("light.specular", new Vector3(1.0f, 1.0f, 1.0f));
 
             GL.DrawArrays(PrimitiveType.Triangles, 0, 36);
