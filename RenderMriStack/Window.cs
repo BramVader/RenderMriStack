@@ -70,7 +70,7 @@ namespace RenderMriStack
         private Shader modelShader;
 
         private Camera camera;
-
+        private Texture texture;
         private Vector2 lastPos;
 
         private float angX, angY, dist = 6f;
@@ -86,6 +86,8 @@ namespace RenderMriStack
             base.OnLoad();
 
             GL.ClearColor(0.2f, 0.3f, 0.3f, 1.0f);
+            GL.Enable(EnableCap.Blend); //I migh t be missing something here, like textEnv?
+            GL.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
 
             GL.Enable(EnableCap.DepthTest);
 
@@ -114,7 +116,19 @@ namespace RenderMriStack
                 Fov = 20
             };
 
-            CursorState = CursorState.Grabbed;
+            int[] order = [
+                1, 2, 68, 3, 4, 5, 6, 7, 8, 9, 69, 10, 11, 12, 13, 14, 15, 16,
+                17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 70, 27, 28, 29, 30,
+                31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44,
+                45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58,
+                59, 60, 61, 62, 63, 64, 65, 66, 67, 71, 72,
+                73, 74, 75, 76
+            ];
+
+            texture = Texture.LoadFromFile(@"C:\MRI\MR CWK", "MR_T2_3D_tra_drive_*.jpg", order);
+            texture.Use(TextureUnit.Texture0);
+
+            //CursorState = CursorState.Grabbed;
         }
 
 
@@ -126,6 +140,7 @@ namespace RenderMriStack
 
             GL.BindVertexArray(vaoModel);
 
+            texture.Use(TextureUnit.Texture0);
             modelShader.Use();
 
             modelShader.SetMatrix4("model", Matrix4.Identity);
@@ -136,26 +151,9 @@ namespace RenderMriStack
 
             // Here we set the material values of the cube, the material struct is just a container so to access
             // the underlying values we simply type "material.value" to get the location of the uniform
-            modelShader.SetVector3("material.ambient", new Vector3(1.0f, 0.5f, 0.31f));
-            //modelShader.SetVector3("material.diffuse", new Vector3(1.0f, 0.5f, 0.31f));
             modelShader.SetVector3("material.specular", new Vector3(0.5f, 0.5f, 0.5f));
             modelShader.SetFloat("material.shininess", 32.0f);
-
-            // This is where we change the lights color over time using the sin function
-            Vector3 lightColor;
-            float time = DateTime.Now.Second + DateTime.Now.Millisecond / 1000f;
-            lightColor.X = (MathF.Sin(time * 2.0f) + 1) / 2f;
-            lightColor.Y = (MathF.Sin(time * 0.7f) + 1) / 2f;
-            lightColor.Z = (MathF.Sin(time * 1.3f) + 1) / 2f;
-
-            // The ambient light is less intensive than the diffuse light in order to make it less dominant
-            Vector3 ambientColor = lightColor * new Vector3(0.2f);
-            Vector3 diffuseColor = lightColor * new Vector3(0.5f);
-
             modelShader.SetVector3("light.position", _lightPos);
-            modelShader.SetVector3("light.ambient", ambientColor);
-            //modelShader.SetVector3("light.diffuse", diffuseColor);
-            modelShader.SetVector3("light.specular", new Vector3(1.0f, 1.0f, 1.0f));
 
             GL.DrawArrays(PrimitiveType.Triangles, 0, 36);
 

@@ -3,7 +3,7 @@
     <OutputType>WinExe</OutputType>
     <RootNamespace>RenderMriStack</RootNamespace>
     <AssemblyName>RenderMriStack</AssemblyName>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net10.0-windows7.0</TargetFramework>
   </PropertyGroup>
 
   <ItemGroup>
@@ -13,5 +13,18 @@
   <ItemGroup>
     <PackageReference Include="OpenTK" Version="4.8.2" />
     <PackageReference Include="StbImageSharp" Version="2.30.15" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\RenderMriWindow\RenderMriWindow.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Update="Shaders\model.frag">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Update="Shaders\model.vert">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
   </ItemGroup>
 </Project>

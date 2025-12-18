@@ -21,7 +21,8 @@ struct Light {
 uniform Light light;
 uniform Material material;
 //uniform ivec3 Size;
-ivec3 Size = ivec3(32);
+ivec3 Size = ivec3(400, 400, 76);
+uniform sampler2D texture0;
 
 //We still need the view position.
 uniform vec3 viewPos;
@@ -33,11 +34,21 @@ in vec3 FragPos;
 
 float getVoxel(ivec3 pos)
 {
+    pos = ivec3(
+        clamp(pos.x, 0, Size.x), 
+        clamp(pos.y, 0, Size.y), 
+        clamp(pos.z, 0, Size.z)
+    );
+    return texelFetch(texture0, ivec2( 
+        (pos.z % 9) * Size.x + pos.x, 
+        (pos.z / 9) * Size.y + pos.y), 0
+    ).r;
+
     vec3 p = vec3(pos) * 2.0 / vec3(Size) - 1.0;
 
-    bool px = pos.x == 0 || pos.x == Size.x - 1;
-    bool py = pos.y == 0 || pos.y == Size.y - 1;
-    bool pz = pos.z == 0 || pos.z == Size.z - 1;
+    bool px = pos.x == 2 || pos.x == Size.x - 3;
+    bool py = pos.y == 2 || pos.y == Size.y - 3;
+    bool pz = pos.z == 2 || pos.z == Size.z - 3;
     return
         length(p) < 0.8 ||
         ((px || py) && pz) ||
@@ -53,15 +64,14 @@ vec2 traverse(vec3 p0, vec3 p1) {
     vec3 rdinv = 1.0 / rd;
     vec3 stp = sign(rd);
 	vec3 delta = min(rdinv * stp, 1.0);
-    // start at intersection of ray with initial cell
     vec3 t_max = abs((p + max(stp, vec3(0.0)) - p0) * rdinv);
     
     float side = 0.;
-    for (int i = 0; i < 128; ++i) {
+    for (int i = 0; i < 1000; ++i) {
         if (getVoxel(ivec3(p)) > 0.5)
             return vec2(1.0, side);
 
-        float next_t = min(t_max.x,t_max.y);
+        float next_t = min(t_max.x, t_max.y);
         if (next_t > 1.0) break;
         
         if (t_max.x < t_max.y) {
@@ -89,50 +99,75 @@ vec2 traverse(vec3 p0, vec3 p1) {
     return vec2(0.0);
 }
 
-vec2 getIt(vec3 ro, vec3 rd, vec3 boxMin, vec3 boxMax)
+vec2 render(in vec3 ro, in vec3 rd, in vec3 boxMin, in vec3 boxMax)
 {
-    vec3 k1 = (boxMin - ro) / rd;
-    vec3 k2 = (boxMax - ro) / rd;
+    boxMin -= ro;
+    boxMax -= ro;
+
+    // Calculate intersection (in & out) with the cube
+    vec3 k1 = boxMin / rd;
+    vec3 k2 = boxMax / rd;
     vec3 kmin = vec3(min(k1.x, k2.x), min(k1.y, k2.y), min(k1.z, k2.z));
     vec3 kmax = vec3(max(k1.x, k2.x), max(k1.y, k2.y), max(k1.z, k2.z));
     float tmin = max(0.0, max(kmin.x, max(kmin.y, kmin.z)));
     float tmax = max(0.0, min(kmax.x, min(kmax.y, kmax.z)));
+    if (tmin > tmax) return vec2(0.);
     return traverse(
-        (ro + tmin * rd - boxMin) * Size / (boxMax - boxMin), 
-        (ro + tmax * rd - boxMin) * Size / (boxMax - boxMin)
+        (tmin * rd - boxMin) * Size / (boxMax - boxMin), 
+        (tmax * rd - boxMin) * Size / (boxMax - boxMin)
     );
+}
+
+vec3 renderTexture(in vec3 ro, in vec3 rd, in vec3 boxMin, in vec3 boxMax)
+{
+    boxMin -= ro;
+    boxMax -= ro;
+
+    // Calculate intersection (in & out) with the cube
+    vec3 k1 = boxMin / rd;
+    vec3 k2 = boxMax / rd;
+    vec3 kmin = vec3(min(k1.x, k2.x), min(k1.y, k2.y), min(k1.z, k2.z));
+    vec3 kmax = vec3(max(k1.x, k2.x), max(k1.y, k2.y), max(k1.z, k2.z));
+    float tmin = max(0.0, max(kmin.x, max(kmin.y, kmin.z)));
+    float tmax = max(0.0, min(kmax.x, min(kmax.y, kmax.z)));
+    if (tmin > tmax) return vec3(0.);
+
+    vec3 pos = (tmin * rd - boxMin) + 0.5; // [0..1]
+    int plane = 
+        pos.x > pos.y && pos.x > pos.z ? 0 :
+        pos.y > pos.z ? 1 : 
+        2;
+    vec2 tcoord =
+        plane == 0 ? pos.yz :
+        plane == 1 ? pos.xz :
+        pos.xy;
+    return vec3(texture(texture0, tcoord).r);
 }
 
 void main()
 {
     vec3 rd = normalize(FragPos - viewPos);
     vec3 ro = viewPos;
-    vec2 col = getIt(ro, rd, vec3(-0.5), vec3(0.5));
+    vec2 res = render(ro, rd, vec3(-0.5), vec3(0.5));
 
-    //ambient
-    vec3 ambient = light.ambient * material.ambient; //Remember to use the material here.
+    vec3 norm =
+        res.y == 0. ? vec3(1, 0, 0) :
+        res.y == 1. ? vec3(0, 1, 0) :
+                      vec3(0, 0, 1);
 
     //diffuse 
-    vec3 norm = normalize(Normal);
     vec3 lightDir = normalize(light.position - FragPos);
     float diff = max(dot(norm, lightDir), 0.3);
 
-    vec3 difu = 
-        col.y == 0. ? vec3(1, 0, 0) :
-        col.y == 1. ? vec3(0, 1, 0) :
-                      vec3(0, 0, 1);
-
-    vec3 diffuse = /* light.diffuse * */ (diff * difu * col.x /* material.diffuse */); //Remember to use the material here.
+    vec3 col = abs(norm);
+    vec3 diffuse = diff * col * res.x; 
 
     //specular
     vec3 viewDir = normalize(viewPos - FragPos);
     vec3 reflectDir = reflect(-lightDir, norm);
     float spec = pow(max(dot(viewDir, reflectDir), 0.0), material.shininess);
-    vec3 specular = light.specular * (spec * material.specular); //Remember to use the material here.
+    vec3 specular = spec * material.specular;
 
-    //Now the result sum has changed a bit, since we now set the objects color in each element, we now dont have to
-    //multiply the light with the object here, instead we do it for each element seperatly. This allows much better control
-    //over how each element is applied to different objects.
-    vec3 result = ambient + diffuse + specular;
-    FragColor = vec4(result, col.x);
+    vec3 result = diffuse + specular;
+    FragColor = vec4(result, res.x);
 }
