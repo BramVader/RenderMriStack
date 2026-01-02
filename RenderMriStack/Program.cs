@@ -1,25 +1,17 @@
-﻿using OpenTK.Mathematics;
-using OpenTK.Windowing.Common;
-using OpenTK.Windowing.Desktop;
+﻿using System;
+using System.Collections.Generic;
+using System.Text;
 
 namespace RenderMriStack
 {
-    public static class Program
+    internal class Program
     {
-        private static void Main()
+        [STAThread]
+        public static void Main()
         {
-            var nativeWindowSettings = new NativeWindowSettings()
-            {
-                ClientSize = new Vector2i(800, 600),
-                Title = "RenderMriStack",
-                // This is needed to run on macos
-                Flags = ContextFlags.ForwardCompatible,
-            };
-
-            using (var window = new Window(GameWindowSettings.Default, nativeWindowSettings))
-            {
-                window.Run();
-            }
+            System.Windows.Forms.Application.EnableVisualStyles();
+            System.Windows.Forms.Application.SetCompatibleTextRenderingDefault(false);
+            System.Windows.Forms.Application.Run(new Form1());
         }
     }
 }

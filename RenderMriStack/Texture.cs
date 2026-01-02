@@ -1,13 +1,8 @@
 ﻿using OpenTK.Graphics.OpenGL4;
 using StbImageSharp;
-using System;
-using System.Collections.Generic;
-using System.IO;
-using System.Linq;
 using System.Numerics;
 using System.Text.RegularExpressions;
 using PixelFormat = OpenTK.Graphics.OpenGL4.PixelFormat;
-using RenderMriWindow;
 
 namespace RenderMriStack.Common
 {

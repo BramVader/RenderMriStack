@@ -1,6 +1,6 @@
 using System.Drawing.Imaging;
 
-namespace RenderMriWindow
+namespace RenderMriStack
 {
 
     public class ImageSaver
