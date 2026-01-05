@@ -47,9 +47,9 @@ namespace RenderMriStack
         private Shader modelShader;
         private Camera camera;
         private Texture texture;
-        private Vector2 lastPos;
+        private Point lastPos;
 
-        private float angX, angY, dist = 6f;
+        private float angX, angY, mouseDist = 6f;
 
         private readonly Bitmap bitmap;
         private readonly List<Point[]> contours;
@@ -59,7 +59,7 @@ namespace RenderMriStack
         {
             this.bitmap = (Bitmap)Bitmap.FromFile(@"C:\MRI\MR CWK\MR_T2_3D_tra_drive_038.jpg");
             InitializeComponent();
-            this.contours = FindContours();
+            //this.contours = FindContours();
             pictureBox1.Paint += PictureBoxPaint;
             pictureBox1.Width = this.bitmap.Width * scale;
             pictureBox1.Height = this.bitmap.Height * scale;
@@ -67,6 +67,7 @@ namespace RenderMriStack
             glControl1.Load += GlControl1_Load;
             glControl1.Resize += GlControl1_Resize;
             glControl1.Paint += GlControl1_Paint;
+            glControl1.MouseClick += GlControl1_MouseClick;
             glControl1.MouseMove += GlControl1_MouseMove;
             glControl1.MouseWheel += GlControl1_MouseWheel;
 
@@ -90,6 +91,13 @@ namespace RenderMriStack
             glControl1.Invalidate();
         }
 
+        private void GlControl1_MouseClick(object? sender, MouseEventArgs e)
+        {
+            glControl1.Invalidate();
+            this.m
+
+        }
+
         private void GlControl1_MouseMove(object? sender, MouseEventArgs e)
         {
             const float sensitivity = 0.01f;
@@ -97,12 +105,12 @@ namespace RenderMriStack
             {
                 var deltaX = (e.Location.X - lastPos.X) * sensitivity;
                 var deltaY = (e.Location.Y - lastPos.Y) * sensitivity;
-                lastPos = new Vector2(e.Location.X, e.Location.Y);
+                lastPos = new Point(e.Location.X, e.Location.Y);
 
                 angX += deltaX;
                 angY += deltaY;
 
-                camera.From = dist * new Vector3(
+                camera.From = mouseDist * new Vector3(
                     (float)(Math.Cos(angX) * Math.Sin(angY)),
                     (float)(Math.Sin(angX) * Math.Sin(angY)),
                     (float)Math.Cos(angY)
@@ -111,7 +119,7 @@ namespace RenderMriStack
             }
             else
             {
-                lastPos = new Vector2(e.Location.X, e.Location.Y);
+                lastPos = new Point(e.Location.X, e.Location.Y);
             }
         }
 
@@ -128,12 +136,23 @@ namespace RenderMriStack
             modelShader.SetMatrix4("view", camera.ViewMatrix);
             modelShader.SetMatrix4("projection", camera.ProjectionMatrix);
             modelShader.SetVector3("from", camera.From);
-            modelShader.SetVector3("size", new Vector3i(400, 400, 76));
+            modelShader.SetVector3("size", texture.CubeSize);
+            modelShader.SetVector3("curSlice", new Vector3i(0, 0, 40));
             modelShader.SetFloat("density.center", densityCenterTrackbar.Value / 255f);
             modelShader.SetFloat("density.width", densityWidthTrackbar.Value / 255f);
 
+            // First render with mode = 1: measure the distance to the camera and the intersection point
+            modelShader.SetFloat("mode", 1f);
             GL.DrawElements(PrimitiveType.Triangles, _indices.Length, DrawElementsType.UnsignedInt, 0);
+            byte[] pixelData = new byte[3];
+            GL.ReadPixels(lastPos.X, glControl1.Size.Height - lastPos.Y - 1, 1, 1, OpenTK.Graphics.OpenGL4.PixelFormat.Bgr, PixelType.Byte, pixelData);
+            this.mouseDist = ((pixelData[0] << 16) | (pixelData[1] << 8) | pixelData[2]) / 16384f;
+            Text = mouseDist.ToString();
+            GL.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
 
+            // Then render with mode = 0: Normal rendering
+            modelShader.SetFloat("mode", 0f);
+            GL.DrawElements(PrimitiveType.Triangles, _indices.Length, DrawElementsType.UnsignedInt, 0);
             glControl1.SwapBuffers();
         }
 
@@ -149,11 +168,10 @@ namespace RenderMriStack
         private void GlControl1_Load(object? sender, EventArgs e)
         {
             GL.ClearColor(0.2f, 0.3f, 0.3f, 1.0f);
-            //GL.Enable(EnableCap.Blend);
+            GL.Enable(EnableCap.Blend);
             GL.Enable(EnableCap.CullFace);
-            GL.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
-
             GL.Enable(EnableCap.DepthTest);
+            GL.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
 
             modelShader = new Shader("Shaders/model.vert", "Shaders/model.frag");
             modelShader.Use();
@@ -189,7 +207,8 @@ namespace RenderMriStack
                 56, 57, 58, 59, 72, 60, 61, 73, 62, 71, 74, 64, 63, 75, 65, 66, 76, 67
             ];
 
-            texture = Texture.LoadFromFile(@"C:\MRI\MR CWK", "MR_T2_3D_tra_drive_*.jpg", order);
+            texture = new Texture();
+            texture.LoadFromFile(@"C:\MRI\MR CWK", "MR_T2_3D_tra_drive_*.jpg", order);
             texture.Use(TextureUnit.Texture0);
 
             glControlLoaded = true;
@@ -215,6 +234,11 @@ namespace RenderMriStack
             e.Graphics.ResetTransform();
             e.Graphics.ScaleTransform(4f, 4f);
             e.Graphics.DrawImage(bitmap, new Point(0, 0));
+
+            using var brush = new SolidBrush(mouseColor);
+            e.Graphics.FillRectangle(brush, new Rectangle(4, 4, 3, 3));
+            return;
+
             foreach (var (contour, i) in contours.Select((it, i) => (it, i)))
             {
                 using var pen = new Pen(colors[i % colors.Length], 1f / (float)scale);
@@ -244,6 +268,8 @@ namespace RenderMriStack
             new(-1, 0),
         ];
         private bool glControlLoaded = false;
+
+        public Color mouseColor;
 
         private List<Point[]> FindContours()
         {

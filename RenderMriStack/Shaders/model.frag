@@ -6,15 +6,19 @@ struct Density {
 };
 
 struct TraverseResult {
-    vec3 pos;
+    vec3 voxelpos;
     vec3 normal;
     float intensity;
 };
 
-uniform vec3 size;          // size of the voxel texture
+
+// Uniforms
+uniform vec3 size;          // Size of the voxel texture
 uniform sampler2D texture0; // Texture containing all slice bitmaps
 uniform vec3 from;          // Camera from position
 uniform Density density;    // The density to highlight
+uniform float mode;         // 0: Rendering, 1: Distance to voxel
+uniform vec3 curSlice;      // The selected slice in X, Y or Z direction
 
 in vec3 FragPos;
 out vec4 FragColor;
@@ -32,6 +36,7 @@ float getVoxel(ivec3 pos)
         (pos.z % 9) * size.x + pos.x, 
         (pos.z / 9) * size.y + pos.y), 0
     ).r;
+   
 
     vec3 p = vec3(pos) * 2.0 / vec3(size) - 1.0;
 
@@ -48,7 +53,7 @@ float getVoxel(ivec3 pos)
 
 const int KERNELSIZE = 3;
 
-TraverseResult traverse(vec3 p0, vec3 p1) {
+TraverseResult traverse(in vec3 p0, in vec3 p1, in bool calcNormal) {
     vec3 rd = p1 - p0;
     vec3 p = floor(p0);
     vec3 stp = sign(rd);
@@ -61,24 +66,26 @@ TraverseResult traverse(vec3 p0, vec3 p1) {
     vec4 f = vec4(0);
     for (int i = 0; i < 1000; ++i) {
         float c = getVoxel(ivec3(p));
-        result.intensity = smoothstep(density.width, 0, abs(c - density.center));
-        if (result.intensity > 0.5)
-        {
-            vec3 n = vec3(0);
-            for (int dz = -KERNELSIZE; dz <= KERNELSIZE; dz++)
-                for (int dy = -KERNELSIZE; dy <= KERNELSIZE; dy++)
-                    for (int dx = -KERNELSIZE; dx <= KERNELSIZE; dx++)
-                    {
-                        vec3 v = vec3(dx, dy, dz);
-                        float len = length(v);
-                        float e = smoothstep(KERNELSIZE, 0, len);
-                        float f = getVoxel(ivec3(p) + ivec3(dx, dy, dz));
-                        float g = smoothstep(density.width, 0, abs(f - density.center));
-                        n += vec3(dx, dy, dz) * g;
-                    }
-            result.normal = normalize(n);
-            result.pos = vec3(0); // Not yet calculated
-            break;
+        if (c != 0) {
+            result.intensity = smoothstep(density.width, 0, abs(c - density.center));
+            if (result.intensity > 0.8) {
+                vec3 n = vec3(0);
+                if (calcNormal) {
+                    for (int dz = -KERNELSIZE; dz <= KERNELSIZE; dz++)
+                        for (int dy = -KERNELSIZE; dy <= KERNELSIZE; dy++)
+                            for (int dx = -KERNELSIZE; dx <= KERNELSIZE; dx++) {
+                                vec3 v = vec3(dx, dy, dz);
+                                float len = length(v);
+                                float e = smoothstep(KERNELSIZE, 0, len);
+                                float f = getVoxel(ivec3(p) + ivec3(dx, dy, dz));
+                                float g = smoothstep(density.width, 0, abs(f - density.center));
+                                n += vec3(dx, dy, dz * size.z / size.x) * g;
+                            }
+                    result.normal = -normalize(n);
+                }
+                result.voxelpos = p;
+                break;
+            }
         }
         if (f.w > 2.0)
             break;
@@ -111,9 +118,7 @@ TraverseResult traverse(vec3 p0, vec3 p1) {
     return result;
 }
 
-// Returns rgba 
-TraverseResult render(in vec3 ro, in vec3 rd, in vec3 boxMin, in vec3 boxMax)
-{
+TraverseResult render(in vec3 ro, in vec3 rd, in vec3 boxMin, in vec3 boxMax, in bool calcNormal) {
     boxMin -= ro;
     boxMax -= ro;
 
@@ -124,16 +129,52 @@ TraverseResult render(in vec3 ro, in vec3 rd, in vec3 boxMin, in vec3 boxMax)
     vec3 kmax = vec3(max(k1.x, k2.x), max(k1.y, k2.y), max(k1.z, k2.z));
     float tmin = max(0.0, max(kmin.x, max(kmin.y, kmin.z)));
     float tmax = max(0.0, min(kmax.x, min(kmax.y, kmax.z)));
-    return traverse(
+    TraverseResult result = traverse(
         (tmin * rd - boxMin) * size / (boxMax - boxMin), 
-        (tmax * rd - boxMin) * size / (boxMax - boxMin)
+        (tmax * rd - boxMin) * size / (boxMax - boxMin),
+        calcNormal
     );
+    return result;
 }
 
-void main()
-{
+void main() {
     vec3 rd = normalize(FragPos - from);
     vec3 ro = from;
-    TraverseResult r = render(ro, rd, vec3(-.5), vec3(.5));
-    FragColor = vec4(r.normal * 0.5 + 0.5, r.intensity);
+    vec3 boxMin = vec3(-.5);
+    vec3 boxMax = vec3(.5);
+    TraverseResult r = render(ro, rd, boxMin, boxMax, mode < 0.5);
+    vec3 p = boxMin + r.voxelpos * (boxMax - boxMin) / size;
+    if (mode < 0.5)         // Rendering
+    {
+        vec3 light = vec3(5, 8, 10);
+
+        vec3 ambient = vec3(0.1);
+        //diffuse 
+        vec3 lightDir = normalize(light - p);
+        float diff = max(dot(r.normal, lightDir), 0.3);
+
+        //vec3 diffuse = (r.normal * 0.5 + 0.5) * diff;
+        vec3 color = abs(r.voxelpos.x - curSlice.x) < 0.5 || 
+            abs(r.voxelpos.y - curSlice.y) < 0.5 || 
+            abs(r.voxelpos.z - curSlice.z) < 0.5 ? vec3(0, 0, 1) : vec3(1, 0, 0);
+        vec3 diffuse = color * diff;
+
+        //specular
+        vec3 reflectDir = reflect(-lightDir, r.normal);
+        float spec = pow(max(dot(-rd, reflectDir), 0.0), 30.0);
+        vec3 specular = vec3(1) * spec;
+
+        vec3 result = (vec3(ivec3(clamp(ambient + diffuse + specular, 0., 1.) * 256.0)) + r.voxelpos / 256.0) / 256.0;
+
+        FragColor = vec4(result, r.intensity);
+    }
+    else            // Calculate distance
+    {
+        float dist = clamp(distance(p, from), 0., 1024.);
+        int v = int(dist * 16384.0);
+        int r = v & 255;
+        int g = (v >> 8) & 255;
+        int b = (v >> 16) & 255;
+        FragColor = vec4(r / 255.0, g / 255.0, b / 255.0, 1.);
+    }
 }
