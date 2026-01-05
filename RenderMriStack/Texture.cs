@@ -1,7 +1,6 @@
 ﻿using OpenTK.Graphics.OpenGL4;
 using OpenTK.Mathematics;
 using StbImageSharp;
-using System.Numerics;
 using System.Text.RegularExpressions;
 using PixelFormat = OpenTK.Graphics.OpenGL4.PixelFormat;
 
@@ -10,9 +9,9 @@ namespace RenderMriStack.Common
     public class Texture
     {
         public int Handle { get; private set; }
-        public Vector3i CubeSize { get; private set; }
+        public Vector4i CubeSize { get; private set; }              // { width (px), height (px), nr of slices, nr of slices per row }
 
-        public void LoadFromFile(string path, string pattern, IEnumerable<int> order = null)
+        public void LoadFromFile(string path, string pattern, IEnumerable<int>? order = null)
         {
             StbImage.stbi_set_flip_vertically_on_load(1);
 
@@ -41,30 +40,23 @@ namespace RenderMriStack.Common
                 size = image.Data.Length;
                 stride = size / height;
             }
-            CubeSize = new Vector3i(width, height, files.Count);
 
             // Find optimal packing in a square texture
             // (not assuming the individual bitmaps are square)
-            int d2 = 1 << 50;
-            int nx2 = 1, ny2 = 1;
-            int wh = 0;
-            for (int nx1 = 1; nx1 < files.Count; nx1++)
+            int totalWh = 256, nx1 = 0, ny1 = 0;
+            do
             {
-                int ny1 = (files.Count + nx1 - 1) / nx1;
-
-                int w = nx1 * width;
-                int h = ny1 * height;
-                int d1 = Math.Abs(w - h);
-                if (d1 < d2)
+                nx1 = totalWh / width;
+                if (nx1 > 0)
                 {
-                    nx2 = nx1;
-                    ny2 = ny1;
-                    d2 = d1;
-                    wh = Math.Max(w, h);
+                    ny1 = (files.Count + nx1 - 1) / nx1;
+                    if (ny1 * height <= nx1 * width)
+                        break;
                 }
-            }
+                totalWh *= 2;
+            } while (true);
 
-            int totalWh = (int)BitOperations.RoundUpToPowerOf2((uint)wh);
+            CubeSize = new Vector4i(width, height, files.Count, nx1);
 
             byte[] allBitmaps = new byte[totalWh * totalWh];
             int offsX = 0, offsY = 0;
@@ -83,7 +75,7 @@ namespace RenderMriStack.Common
                         Array.Copy(image.Data, y * stride, allBitmaps, (y + offsY) * totalWh + offsX, stride); 
                     }
                     offsX += width;
-                    if (offsX >= width * nx2)
+                    if (offsX >= width * nx1)
                     {
                         offsX = 0;
                         offsY += height;

@@ -13,7 +13,8 @@ struct TraverseResult {
 
 
 // Uniforms
-uniform vec3 size;          // Size of the voxel texture
+uniform vec4 size;          // Size of the voxel texture (width (px), height(px), total nr slices, nr of slices per row)
+uniform vec3 physicalSize;  // Physical size of the volume in mm
 uniform sampler2D texture0; // Texture containing all slice bitmaps
 uniform vec3 from;          // Camera from position
 uniform Density density;    // The density to highlight
@@ -25,6 +26,8 @@ out vec4 FragColor;
 
 float getVoxel(ivec3 pos)
 {
+    return 1.0;
+
     pos = ivec3(
         clamp(pos.x, 0, size.x), 
         clamp(pos.y, 0, size.y), 
@@ -33,8 +36,8 @@ float getVoxel(ivec3 pos)
     
     //if (pos.x > size.x / 2) return 0.0;
     return texelFetch(texture0, ivec2( 
-        (pos.z % 9) * size.x + pos.x, 
-        (pos.z / 9) * size.y + pos.y), 0
+        (pos.z % int(size.w)) * size.x + pos.x, 
+        (pos.z / int(size.w)) * size.y + pos.y), 0
     ).r;
    
 
@@ -79,7 +82,7 @@ TraverseResult traverse(in vec3 p0, in vec3 p1, in bool calcNormal) {
                                 float e = smoothstep(KERNELSIZE, 0, len);
                                 float f = getVoxel(ivec3(p) + ivec3(dx, dy, dz));
                                 float g = smoothstep(density.width, 0, abs(f - density.center));
-                                n += vec3(dx, dy, dz * size.z / size.x) * g;
+                                n += vec3(dx, dy, dz) * size.xyz / physicalSize * g;
                             }
                     result.normal = -normalize(n);
                 }
@@ -118,10 +121,10 @@ TraverseResult traverse(in vec3 p0, in vec3 p1, in bool calcNormal) {
     return result;
 }
 
-TraverseResult render(in vec3 ro, in vec3 rd, in vec3 boxMin, in vec3 boxMax, in bool calcNormal) {
-    boxMin -= ro;
-    boxMax -= ro;
-
+TraverseResult render(in vec3 ro, in vec3 rd, in bool calcNormal) {
+    vec3 boxMin = physicalSize * -0.5 - ro;
+    vec3 boxMax = physicalSize * 0.5 - ro;    
+    
     // Calculate intersection (in & out) with the cube
     vec3 k1 = boxMin / rd;
     vec3 k2 = boxMax / rd;
@@ -130,8 +133,8 @@ TraverseResult render(in vec3 ro, in vec3 rd, in vec3 boxMin, in vec3 boxMax, in
     float tmin = max(0.0, max(kmin.x, max(kmin.y, kmin.z)));
     float tmax = max(0.0, min(kmax.x, min(kmax.y, kmax.z)));
     TraverseResult result = traverse(
-        (tmin * rd - boxMin) * size / (boxMax - boxMin), 
-        (tmax * rd - boxMin) * size / (boxMax - boxMin),
+        (tmin * rd - boxMin) * size.xyz / (boxMax - boxMin), 
+        (tmax * rd - boxMin) * size.xyz / (boxMax - boxMin),
         calcNormal
     );
     return result;
@@ -140,23 +143,22 @@ TraverseResult render(in vec3 ro, in vec3 rd, in vec3 boxMin, in vec3 boxMax, in
 void main() {
     vec3 rd = normalize(FragPos - from);
     vec3 ro = from;
-    vec3 boxMin = vec3(-.5);
-    vec3 boxMax = vec3(.5);
-    TraverseResult r = render(ro, rd, boxMin, boxMax, mode < 0.5);
-    vec3 p = boxMin + r.voxelpos * (boxMax - boxMin) / size;
+    TraverseResult r = render(ro, rd, mode < 0.5);
+    vec3 p = (r.voxelpos / size.xyz - 0.5) * physicalSize ;
     if (mode < 0.5)         // Rendering
     {
         vec3 light = vec3(5, 8, 10);
 
+        // ambient
         vec3 ambient = vec3(0.1);
+        
         //diffuse 
         vec3 lightDir = normalize(light - p);
         float diff = max(dot(r.normal, lightDir), 0.3);
 
-        //vec3 diffuse = (r.normal * 0.5 + 0.5) * diff;
         vec3 color = abs(r.voxelpos.x - curSlice.x) < 0.5 || 
             abs(r.voxelpos.y - curSlice.y) < 0.5 || 
-            abs(r.voxelpos.z - curSlice.z) < 0.5 ? vec3(0, 0, 1) : vec3(1, 0, 0);
+            abs(r.voxelpos.z - curSlice.z) < 0.5 ? vec3(0, 0, 1) : (r.normal * 0.5 + 0.5);
         vec3 diffuse = color * diff;
 
         //specular
@@ -177,4 +179,5 @@ void main() {
         int b = (v >> 16) & 255;
         FragColor = vec4(r / 255.0, g / 255.0, b / 255.0, 1.);
     }
+    //FragColor += vec4(0.4, 0.6, 0.8, 0.5);
 }
