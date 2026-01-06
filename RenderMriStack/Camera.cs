@@ -11,7 +11,8 @@ namespace RenderMriStack.Common
         private bool recalc = true;
         private Vector3 from = -Vector3.UnitY;
         private Vector3 at = Vector3.Zero;
-        private Vector3 ver, hor, look;
+        private float near = 0.01f;
+        private float far = 100f;
         private Matrix4 viewMatrix;
         private Matrix4 projectionMatrix;
         private float fov = MathHelper.PiOver2;
@@ -49,16 +50,56 @@ namespace RenderMriStack.Common
             }
         }
 
+        public float Near
+        {
+            get => near;
+            set
+            {
+                near = value;
+                recalc = true;
+            }
+        }
+
+        public float Far
+        {
+            get => far;
+            set
+            {
+                far = value;
+                recalc = true;
+            }
+        }
+
+        public Vector3 Unproject(Vector2 position, float depth)
+        {
+            var inv = (projectionMatrix * viewMatrix).Inverted();
+            var clipCoords = new Vector4(position.X, position.Y, 1f - depth * 2f, 1.0f);
+            var worldCoords = inv * clipCoords;
+            return worldCoords.Xyz / worldCoords.W;
+        }
+
+        public Vector3 GetDirectionVector(Vector2 position)
+        {
+            var ray_clip = new Vector4(position.X, position.Y, -1f, 1.0f);
+            var ray_eye = projectionMatrix.Inverted() * ray_clip;
+            ray_eye.Z = -1.0f;
+            ray_eye.W = 0.0f;
+            var ray_world = (viewMatrix.Inverted() * ray_eye).Xyz;
+            return ray_world.Normalized();
+        }
+
+        public Vector3 GetDirectionVector2(Vector2 position)
+        {
+            Vector3 look = (at - from).Normalized();
+            var hor = Vector3.Cross(look, Vector3.UnitZ) * (float)Math.Tan(fov / 2f) * aspectRatio;
+            var ver = Vector3.Cross(hor, look) * (float)Math.Tan(fov / 2f);
+            return (look + hor * position.X + ver * position.Y).Normalized();
+        }
+
         private void UpdateVectors()
         {
-            // Calculate both the right and the up vector using cross product.
-            // Note that we are calculating the right from the global up; this behaviour might
-            // not be what you need for all cameras so keep this in mind if you do not want a FPS camera.
-            look = (at - from).Normalized();
-            hor = Vector3.Normalize(Vector3.Cross(look, Vector3.UnitZ));
-            ver = Vector3.Normalize(Vector3.Cross(hor, look));
-            viewMatrix = Matrix4.LookAt(from, at, ver);
-            projectionMatrix = Matrix4.CreatePerspectiveFieldOfView(fov, aspectRatio, 0.01f, 100f);
+            viewMatrix = Matrix4.LookAt(from, at, Vector3.UnitZ);
+            projectionMatrix = Matrix4.CreatePerspectiveFieldOfView(fov, aspectRatio, near, far);
             recalc = false;
         }
     }

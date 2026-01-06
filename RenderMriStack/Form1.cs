@@ -41,7 +41,7 @@ namespace RenderMriStack
         ];
 
         private readonly Vector3 _lightPos = new Vector3(1.2f, 1.0f, 2.0f);
-        private Vector3 physicalCubeSize = new Vector3(1f, 1f, 0.8f);  // in mm
+        private Vector3 physicalCubeSize = new Vector3(1f, 1f, 1f);  // in mm
 
         private int _vertexBufferObject;
         private int _vertexArrayObject;
@@ -51,7 +51,7 @@ namespace RenderMriStack
         private Texture texture;
         private Point lastPos;
 
-        private float angX, angY, mouseDist = 6f;
+        private float angX, angY, mouseDist = 3f;
 
         private readonly Bitmap bitmap;
         private readonly List<Point[]> contours;
@@ -59,7 +59,7 @@ namespace RenderMriStack
 
         public Form1()
         {
-            this.bitmap = (Bitmap)Bitmap.FromFile(@"..\..\..\Examples\sub-01_slice_177.png");
+            this.bitmap = (Bitmap)Bitmap.FromFile(@"..\..\..\Examples\MR CWK\MR_T2_3D_tra_drive_076.jpg");
             InitializeComponent();
             //this.contours = FindContours();
             pictureBox1.Paint += PictureBoxPaint;
@@ -116,7 +116,7 @@ namespace RenderMriStack
             GL.Viewport(0, 0, glControl1.Size.Width, glControl1.Size.Height);
             camera = new Camera
             {
-                From = Vector3.UnitZ * 3,
+                From = Vector3.UnitY * -mouseDist,
                 AspectRatio = glControl1.Size.Width / (float)glControl1.Size.Height,
                 Fov = 20
             };
@@ -130,7 +130,7 @@ namespace RenderMriStack
             ];
 
             texture = new Texture();
-            texture.LoadFromFile(@"C:\Development\Private\RenderMriStack\RenderMriStack\Examples\MR CWK", "MR_T2_3D_tra_drive_*.jpg", order);
+            texture.LoadFromFile(@"..\..\..\Examples\MR CWK", "MR_T2_3D_tra_drive_*.jpg", order);
             //texture.LoadFromFile(@"C:\Development\Private\RenderMriStack\RenderMriStack\Examples", "sub-48_slice_*.png");
 
             texture.Use(TextureUnit.Texture0);
@@ -163,9 +163,6 @@ namespace RenderMriStack
             modelShader.SetVector3("curSlice", new Vector3i(0, 0, 40));
             modelShader.SetFloat("density.center", densityCenterTrackbar.Value / 255f);
             modelShader.SetFloat("density.width", densityWidthTrackbar.Value / 255f);
-
-            // Render with mode = 0: Normal rendering
-            modelShader.SetFloat("mode", 0f);
 
             GL.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
             GL.DrawElements(PrimitiveType.Triangles, _indices.Length, DrawElementsType.UnsignedInt, 0);
@@ -208,20 +205,47 @@ namespace RenderMriStack
             {
                 lastPos = new Point(e.Location.X, e.Location.Y);
 
-                // Render with mode = 1 (without swapping buffers): measure the distance to the camera and the intersection point
-                GL.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
-                modelShader.SetFloat("mode", 1f);
-                GL.DrawElements(PrimitiveType.Triangles, _indices.Length, DrawElementsType.UnsignedInt, 0);
-                byte[] pixelData = new byte[3];
-                GL.ReadPixels(lastPos.X, glControl1.Size.Height - lastPos.Y - 1, 1, 1, OpenTK.Graphics.OpenGL4.PixelFormat.Bgr, PixelType.Byte, pixelData);
-                distAtMouse = ((pixelData[0] << 16) | (pixelData[1] << 8) | pixelData[2]) / 16384f;
-                var pos = camera.From + distAtMouse * Vector3.Normalize(camera.At - camera.From);
-                var voxelPos = new Vector3i(
-                    (int)((pos.X - physicalCubeSize.X * 0.5f) * texture.CubeSize.X / physicalCubeSize.X),
-                    (int)((pos.Y - physicalCubeSize.Y * 0.5f) * texture.CubeSize.Y / physicalCubeSize.Y),
-                    (int)((pos.Z - physicalCubeSize.Z * 0.5f) * texture.CubeSize.Z / physicalCubeSize.Z)
-                );
-                Text = $"Dist: {distAtMouse:0.000} - Pos: {pos.X:0.000}, {pos.Y:0.000}, {pos.Z:0.000} - Voxel: {voxelPos.X}, {voxelPos.Y}, {voxelPos.Z}";
+                // Read the depth component at the mouse position
+                // will return a value between 0 and 1
+                float depthComponent = 0f;
+                GL.ReadPixels(lastPos.X, glControl1.Size.Height - lastPos.Y - 1, 1, 1, OpenTK.Graphics.OpenGL4.PixelFormat.DepthComponent, PixelType.Float, ref depthComponent);
+
+                // Calculate direction vector
+                if (depthComponent < 0.999f)
+                {
+                    var depth2 = camera.Near + depthComponent * (camera.Far - camera.Near) / 2f;
+
+                    var rd = camera.GetDirectionVector(new Vector2(
+                          lastPos.X * 2f / glControl1.Size.Width - 1f,
+                        -(lastPos.Y * 2f / glControl1.Size.Height - 1f)
+                    ));
+                    var rd2 = camera.GetDirectionVector2(new Vector2(
+                          lastPos.X * 2f / glControl1.Size.Width - 1f,
+                        -(lastPos.Y * 2f / glControl1.Size.Height - 1f)
+                    ));
+                    var pos = camera.From + rd2 * depth2;
+
+                    /*
+                    var pos = camera.Unproject(new Vector2(
+                            lastPos.X * 2f / glControl1.Size.Width - 1f,
+                            1f - lastPos.Y * 2f / glControl1.Size.Height
+                        ),
+                        depthComponent
+                    );
+                    */
+
+                    var voxelPos = new Vector3i(
+                        (int)((pos.X - physicalCubeSize.X * 0.5f) * texture.CubeSize.X / physicalCubeSize.X),
+                        (int)((pos.Y - physicalCubeSize.Y * 0.5f) * texture.CubeSize.Y / physicalCubeSize.Y),
+                        (int)((pos.Z - physicalCubeSize.Z * 0.5f) * texture.CubeSize.Z / physicalCubeSize.Z)
+                    );
+                    //Text = $"rd: {rd.X:0.00000}, {rd.Y:0.00000}, {rd.Z:0.00000}  | rd2: {rd2.X:0.00000}, {rd2.Y:0.00000}, {rd2.Z:0.00000}";
+                    Text = $"Depth: {depthComponent:0.0000000000000}, Depth2: {depth2:0.000000}, Pos: {pos.X:0.000000}, {pos.Y:0.000000}, {pos.Z:0.000000} - Voxel: {voxelPos.X}, {voxelPos.Y}, {voxelPos.Z}";
+                }
+                else
+                {
+                    Text = "";
+                }
             }
         }
 
@@ -275,7 +299,7 @@ namespace RenderMriStack
             new(1, 0),
             new(1, 1),
             new(0, 1),
-            new(-1, 1), 
+            new(-1, 1),
             new(-1, 0),
         ];
         private bool glControlLoaded = false;
@@ -318,7 +342,7 @@ namespace RenderMriStack
                         x2 = x1 + dirs[dir].X;
                         y2 = y1 + dirs[dir].Y;
                         valid2 =
-                            x2 >= 0 && x2 < bitmap.Width &&  y2>= 0 && y2 < bitmap.Height &&
+                            x2 >= 0 && x2 < bitmap.Width && y2 >= 0 && y2 < bitmap.Height &&
                             !different(i, value(new Point(x2, y2))) &&
                             (contourIds[x2, y2] == 0 || contourIds[x2, y2] == id);
                         if (valid2 != valid1)
@@ -330,7 +354,7 @@ namespace RenderMriStack
                     }
                     if (!valid2)
                         break;
-                        //throw new InvalidOperationException("Ran into a dead end!");
+                    //throw new InvalidOperationException("Ran into a dead end!");
                     x1 = x2; y1 = y2;
                     contourIds[x1, y1] = id;
                     points.Add(new Point(x1, y1));
