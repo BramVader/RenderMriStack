@@ -36,6 +36,10 @@
             pictureBox1 = new PictureBox();
             splitter1 = new Splitter();
             bottomPanel = new Panel();
+            label1 = new Label();
+            setSectionZ = new Button();
+            setSectionY = new Button();
+            setSectionX = new Button();
             densityWidthTrackbar = new TrackBar();
             densityCenterTrackbar = new TrackBar();
             topPanel.SuspendLayout();
@@ -121,6 +125,10 @@
             // 
             // bottomPanel
             // 
+            bottomPanel.Controls.Add(label1);
+            bottomPanel.Controls.Add(setSectionZ);
+            bottomPanel.Controls.Add(setSectionY);
+            bottomPanel.Controls.Add(setSectionX);
             bottomPanel.Controls.Add(densityWidthTrackbar);
             bottomPanel.Controls.Add(densityCenterTrackbar);
             bottomPanel.Dock = DockStyle.Bottom;
@@ -128,6 +136,45 @@
             bottomPanel.Name = "bottomPanel";
             bottomPanel.Size = new Size(996, 184);
             bottomPanel.TabIndex = 2;
+            // 
+            // label1
+            // 
+            label1.AutoSize = true;
+            label1.Location = new Point(490, 8);
+            label1.Name = "label1";
+            label1.Size = new Size(65, 15);
+            label1.TabIndex = 3;
+            label1.Text = "Set Section";
+            // 
+            // setSectionZ
+            // 
+            setSectionZ.Location = new Point(583, 29);
+            setSectionZ.Name = "setSectionZ";
+            setSectionZ.Size = new Size(42, 43);
+            setSectionZ.TabIndex = 2;
+            setSectionZ.Text = "Z";
+            setSectionZ.UseVisualStyleBackColor = true;
+            setSectionZ.Click += SetSectionZ_Click;
+            // 
+            // setSectionY
+            // 
+            setSectionY.Location = new Point(533, 29);
+            setSectionY.Name = "setSectionY";
+            setSectionY.Size = new Size(42, 43);
+            setSectionY.TabIndex = 2;
+            setSectionY.Text = "Y";
+            setSectionY.UseVisualStyleBackColor = true;
+            setSectionY.Click += SetSectionY_Click;
+            // 
+            // setSectionX
+            // 
+            setSectionX.Location = new Point(484, 29);
+            setSectionX.Name = "setSectionX";
+            setSectionX.Size = new Size(42, 43);
+            setSectionX.TabIndex = 2;
+            setSectionX.Text = "X";
+            setSectionX.UseVisualStyleBackColor = true;
+            setSectionX.Click += SetSectionX_Click;
             // 
             // densityWidthTrackbar
             // 
@@ -184,5 +231,9 @@
         private OpenTK.GLControl.GLControl glControl1;
         private TrackBar densityWidthTrackbar;
         private TrackBar densityCenterTrackbar;
+        private Button setSectionX;
+        private Label label1;
+        private Button setSectionZ;
+        private Button setSectionY;
     }
 }

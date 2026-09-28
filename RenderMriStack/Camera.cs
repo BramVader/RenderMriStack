@@ -11,11 +11,12 @@ namespace RenderMriStack.Common
         private bool recalc = true;
         private Vector3 from = -Vector3.UnitY;
         private Vector3 at = Vector3.Zero;
-        private Vector3 ver, hor, look;
         private float near = 0.01f;
         private float far = 100f;
         private Matrix4 viewMatrix;
         private Matrix4 projectionMatrix;
+        private Matrix4 invViewMatrix;
+        private Matrix4 invProjectionMatrix;
         private float fov = MathHelper.PiOver2;
         private float aspectRatio = 1f;
 
@@ -73,15 +74,20 @@ namespace RenderMriStack.Common
 
         public Vector3 Unproject(Vector2 position, float depth)
         {
-            var inv = (projectionMatrix * viewMatrix).Inverted();
-            var clipCoords = new Vector4(position.X, position.Y, 1f - depth * 2f, 1.0f);
-            var worldCoords = inv * clipCoords;
-            return worldCoords.Xyz / worldCoords.W;
+            var mouse_pos_near_clip = new Vector4(position.X, position.Y, depth, 1);
+            var M_cv = invProjectionMatrix;
+            var M_vw = invViewMatrix;
+
+            var mouse_pos_near_view = M_cv * mouse_pos_near_clip;
+
+            mouse_pos_near_view = mouse_pos_near_view / mouse_pos_near_view.W;
+
+            return (M_vw * mouse_pos_near_view).Xyz;
         }
 
         public Vector3 GetDirectionVector(Vector2 position)
         {
-            var ray_clip = new Vector4(position.X, position.Y, -1.0f, 1.0f);
+            var ray_clip = new Vector4(position.X, position.Y, -1f, 1.0f);
             var ray_eye = projectionMatrix.Inverted() * ray_clip;
             ray_eye.Z = -1.0f;
             ray_eye.W = 0.0f;
@@ -89,13 +95,22 @@ namespace RenderMriStack.Common
             return ray_world.Normalized();
         }
 
+        public Vector3 GetDirectionVector2(Vector2 position)
+        {
+            Vector3 look = (at - from).Normalized();
+            var hor = Vector3.Cross(look, Vector3.UnitZ);
+            var ver = Vector3.Cross(hor, look);
+            hor *= (float)Math.Tan(fov / 2f) * aspectRatio;
+            ver *= (float)Math.Tan(fov / 2f);
+            return (look + hor * position.X + ver * position.Y).Normalized();
+        }
+
         private void UpdateVectors()
         {
-            look = (at - from).Normalized();
-            hor = Vector3.Normalize(Vector3.Cross(look, Vector3.UnitZ));
-            ver = Vector3.Normalize(Vector3.Cross(hor, look));
-            viewMatrix = Matrix4.LookAt(from, at, ver);
+            viewMatrix = Matrix4.LookAt(from, at, Vector3.UnitZ);
             projectionMatrix = Matrix4.CreatePerspectiveFieldOfView(fov, aspectRatio, near, far);
+            invViewMatrix = viewMatrix.Inverted();
+            invProjectionMatrix = projectionMatrix.Inverted();
             recalc = false;
         }
     }

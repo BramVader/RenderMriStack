@@ -18,7 +18,8 @@ uniform vec3 physicalSize;  // Physical size of the volume in mm
 uniform sampler2D texture0; // Texture containing all slice bitmaps
 uniform vec3 from;          // Camera from position
 uniform Density density;    // The density to highlight
-uniform vec3 curSlice;      // The selected slice in X, Y or Z direction
+uniform float curSlice;     // The selected slice
+uniform float mode;         // 0: Normal rendering (color), 1: texture pos (when hit)
 
 in vec3 FragPos;
 out vec4 FragColor;
@@ -26,7 +27,8 @@ inout float gl_FragDepth ;
 
 float getVoxel(ivec3 pos)
 {
-    return 1.0;
+    //return 1.0;
+   
     pos = ivec3(
         clamp(pos.x, 0, size.x - 1), 
         clamp(pos.y, 0, size.y - 1), 
@@ -38,19 +40,10 @@ float getVoxel(ivec3 pos)
         (pos.z % int(size.w)) * size.x + pos.x, 
         (pos.z / int(size.w)) * size.y + pos.y), 0
     ).r;
-   
+    
 
     vec3 p = vec3(pos) * 2.0 / vec3(size) - 1.0;
-
-    bool px = pos.x == 2 || pos.x == size.x - 3;
-    bool py = pos.y == 2 || pos.y == size.y - 3;
-    bool pz = pos.z == 2 || pos.z == size.z - 3;
-    return
-        length(p) < 0.8 ||
-        ((px || py) && pz) ||
-        ((py || pz) && px) ||
-        ((pz || px) && py)
-        ? 1.0 : 0.0;
+    return step(length(p), 0.8);
 }
 
 const int KERNELSIZE = 3;
@@ -64,8 +57,6 @@ TraverseResult traverse(in vec3 p0, in vec3 p1) {
     TraverseResult result;
     result.intensity = 0;
     
-    float side = 0.;
-    vec4 f = vec4(0);
     for (int i = 0; i < 1000; ++i) {
         float c = getVoxel(ivec3(p));
         if (c != 0) {
@@ -80,15 +71,13 @@ TraverseResult traverse(in vec3 p0, in vec3 p1) {
                             float e = smoothstep(KERNELSIZE, 0, len);
                             float f = getVoxel(ivec3(p) + ivec3(dx, dy, dz));
                             float g = smoothstep(density.width, 0, abs(f - density.center));
-                            n += vec3(dx, dy, dz) * size.xyz / physicalSize * g;
+                            n += vec3(dx, dy, dz) * size.xyz / physicalSize * g * e;
                         }
                 result.normal = -normalize(n);
                 result.voxelpos = p;
                 break;
             }
         }
-        if (f.w > 2.0)
-            break;
 
         float next_t = min(t_max.x, t_max.y);
         if (next_t > 1.0) break;
@@ -97,21 +86,17 @@ TraverseResult traverse(in vec3 p0, in vec3 p1) {
             if(t_max.x < t_max.z) {
                 p.x += stp.x;
                 t_max.x += delta.x;
-                side = 0.;
             } else {
                 p.z += stp.z;
                 t_max.z += delta.z;
-                side = 2.;
             }
         } else {
             if(t_max.y < t_max.z) {
                 p.y += stp.y;
                 t_max.y += delta.y;
-                side = 1.;
             } else {
                 p.z += stp.z;
                 t_max.z += delta.z;
-                side = 2.;
             }
         }
     }
@@ -149,9 +134,7 @@ void main() {
     vec3 lightDir = normalize(light - p);
     float diff = max(dot(r.normal, lightDir), 0.3);
 
-    vec3 color = abs(r.voxelpos.x - curSlice.x) < 0.5 || 
-        abs(r.voxelpos.y - curSlice.y) < 0.5 || 
-        abs(r.voxelpos.z - curSlice.z) < 0.5 ? vec3(0, 0, 1) : (r.normal * 0.5 + 0.5);
+    vec3 color = abs(r.voxelpos.z - curSlice) < 0.5  ? vec3(0, 0, 1) : (r.normal * 0.5 + 0.5);
     vec3 diffuse = color * diff;
 
     //specular
@@ -161,8 +144,28 @@ void main() {
 
     vec3 result = (vec3(ivec3(clamp(ambient + diffuse + specular, 0., 1.) * 256.0)) + r.voxelpos / 256.0) / 256.0;
 
-    FragColor = vec4(result, r.intensity);
-
+    if (mode < 0.5) {
+        FragColor = vec4(result, r.intensity);
+    }
+    else
+    {
+        if (r.intensity > 0.0) {
+            ivec3 cubeSize = ivec3(size);
+            int a = clamp(int(r.voxelpos.x + 0.5), 0, cubeSize.x - 1) +
+                    clamp(int(r.voxelpos.y + 0.5), 0, cubeSize.y - 1) * cubeSize.x +
+                    clamp(int(r.voxelpos.z + 0.5), 0, cubeSize.z - 1) * cubeSize.x * cubeSize.y;
+            FragColor = vec4(
+                    a & 255, 
+                    (a >> 8) & 255, 
+                    (a >> 16) & 255,
+                    (a >> 24) & 255
+            ) / 255.0;
+            FragColor.w += 0.004;  // Add a small bias (> 1/255) to differ from actual 0 (= not hit).
+        }
+        else {
+            FragColor = vec4(0);   // Not hit
+        }
+    }
 
     float dist = clamp(distance(p, from), 0., 1024.);
     const float near = 0.01;
