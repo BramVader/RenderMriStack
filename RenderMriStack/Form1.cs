@@ -51,7 +51,7 @@ namespace RenderMriStack
         private Texture texture;
         private Point lastPos;
 
-        private float angX, angY, mouseDist = 3f;
+        private float angX, angY, mouseDist = 10f;
 
         private readonly Bitmap bitmap;
         private readonly List<Point[]> contours;
@@ -211,9 +211,9 @@ namespace RenderMriStack
                 GL.ReadPixels(lastPos.X, glControl1.Size.Height - lastPos.Y - 1, 1, 1, OpenTK.Graphics.OpenGL4.PixelFormat.DepthComponent, PixelType.Float, ref depthComponent);
 
                 // Calculate direction vector
-                if (depthComponent < 0.999f)
+                if (depthComponent < 0.999999f)
                 {
-                    var depth2 = camera.Near + depthComponent * (camera.Far - camera.Near) / 2f;
+                    var depth2 =  (2f * camera.Near * camera.Far) / (camera.Far + camera.Near - (depthComponent * 2f - 1f) * (camera.Far - camera.Near));
 
                     var rd = camera.GetDirectionVector(new Vector2(
                           lastPos.X * 2f / glControl1.Size.Width - 1f,
@@ -223,16 +223,15 @@ namespace RenderMriStack
                           lastPos.X * 2f / glControl1.Size.Width - 1f,
                         -(lastPos.Y * 2f / glControl1.Size.Height - 1f)
                     ));
-                    var pos = camera.From + rd2 * depth2;
+                    //var pos = camera.From + rd2 * depth2;
 
-                    /*
+
                     var pos = camera.Unproject(new Vector2(
                             lastPos.X * 2f / glControl1.Size.Width - 1f,
                             1f - lastPos.Y * 2f / glControl1.Size.Height
                         ),
                         depthComponent
                     );
-                    */
 
                     var voxelPos = new Vector3i(
                         (int)((pos.X - physicalCubeSize.X * 0.5f) * texture.CubeSize.X / physicalCubeSize.X),

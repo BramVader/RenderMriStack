@@ -27,6 +27,8 @@ inout float gl_FragDepth ;
 float getVoxel(ivec3 pos)
 {
     //return 1.0;
+
+    
     pos = ivec3(
         clamp(pos.x, 0, size.x - 1), 
         clamp(pos.y, 0, size.y - 1), 
@@ -38,6 +40,7 @@ float getVoxel(ivec3 pos)
         (pos.z % int(size.w)) * size.x + pos.x, 
         (pos.z / int(size.w)) * size.y + pos.y), 0
     ).r;
+    
 
     vec3 p = vec3(pos) * 2.0 / vec3(size) - 1.0;
     return step(length(p), 0.8);
@@ -54,8 +57,6 @@ TraverseResult traverse(in vec3 p0, in vec3 p1) {
     TraverseResult result;
     result.intensity = 0;
     
-    float side = 0.;
-    vec4 f = vec4(0);
     for (int i = 0; i < 1000; ++i) {
         float c = getVoxel(ivec3(p));
         if (c != 0) {
@@ -70,15 +71,13 @@ TraverseResult traverse(in vec3 p0, in vec3 p1) {
                             float e = smoothstep(KERNELSIZE, 0, len);
                             float f = getVoxel(ivec3(p) + ivec3(dx, dy, dz));
                             float g = smoothstep(density.width, 0, abs(f - density.center));
-                            n += vec3(dx, dy, dz) * size.xyz / physicalSize * g;
+                            n += vec3(dx, dy, dz) * size.xyz / physicalSize * g * e;
                         }
                 result.normal = -normalize(n);
                 result.voxelpos = p;
                 break;
             }
         }
-        if (f.w > 2.0)
-            break;
 
         float next_t = min(t_max.x, t_max.y);
         if (next_t > 1.0) break;
@@ -87,21 +86,17 @@ TraverseResult traverse(in vec3 p0, in vec3 p1) {
             if(t_max.x < t_max.z) {
                 p.x += stp.x;
                 t_max.x += delta.x;
-                side = 0.;
             } else {
                 p.z += stp.z;
                 t_max.z += delta.z;
-                side = 2.;
             }
         } else {
             if(t_max.y < t_max.z) {
                 p.y += stp.y;
                 t_max.y += delta.y;
-                side = 1.;
             } else {
                 p.z += stp.z;
                 t_max.z += delta.z;
-                side = 2.;
             }
         }
     }

@@ -72,8 +72,8 @@ namespace RenderMriStack.Common
 
         public Vector3 Unproject(Vector2 position, float depth)
         {
-            var inv = (projectionMatrix * viewMatrix).Inverted();
-            var clipCoords = new Vector4(position.X, position.Y, 1f - depth * 2f, 1.0f);
+            var inv = (viewMatrix * projectionMatrix).Inverted();
+            var clipCoords = new Vector4(position.X, position.Y, depth, 1.0f);
             var worldCoords = inv * clipCoords;
             return worldCoords.Xyz / worldCoords.W;
         }
@@ -91,8 +91,10 @@ namespace RenderMriStack.Common
         public Vector3 GetDirectionVector2(Vector2 position)
         {
             Vector3 look = (at - from).Normalized();
-            var hor = Vector3.Cross(look, Vector3.UnitZ) * (float)Math.Tan(fov / 2f) * aspectRatio;
-            var ver = Vector3.Cross(hor, look) * (float)Math.Tan(fov / 2f);
+            var hor = Vector3.Cross(look, Vector3.UnitZ);
+            var ver = Vector3.Cross(hor, look);
+            hor *= (float)Math.Tan(fov / 2f) * aspectRatio;
+            ver *= (float)Math.Tan(fov / 2f);
             return (look + hor * position.X + ver * position.Y).Normalized();
         }
 
