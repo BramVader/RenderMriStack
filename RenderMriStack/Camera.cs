@@ -15,8 +15,6 @@ namespace RenderMriStack.Common
         private float far = 100f;
         private Matrix4 viewMatrix;
         private Matrix4 projectionMatrix;
-        private Matrix4 invViewMatrix;
-        private Matrix4 invProjectionMatrix;
         private float fov = MathHelper.PiOver2;
         private float aspectRatio = 1f;
 
@@ -74,15 +72,10 @@ namespace RenderMriStack.Common
 
         public Vector3 Unproject(Vector2 position, float depth)
         {
-            var mouse_pos_near_clip = new Vector4(position.X, position.Y, depth, 1);
-            var M_cv = invProjectionMatrix;
-            var M_vw = invViewMatrix;
-
-            var mouse_pos_near_view = M_cv * mouse_pos_near_clip;
-
-            mouse_pos_near_view = mouse_pos_near_view / mouse_pos_near_view.W;
-
-            return (M_vw * mouse_pos_near_view).Xyz;
+            var inv = (ViewMatrix * ProjectionMatrix).Inverted();
+            var clipCoords = new Vector4(position.X, position.Y, depth * 2f - 1f, 1.0f);
+            var worldCoords = clipCoords * inv;
+            return worldCoords.Xyz / worldCoords.W;
         }
 
         public Vector3 GetDirectionVector(Vector2 position)
@@ -109,8 +102,6 @@ namespace RenderMriStack.Common
         {
             viewMatrix = Matrix4.LookAt(from, at, Vector3.UnitZ);
             projectionMatrix = Matrix4.CreatePerspectiveFieldOfView(fov, aspectRatio, near, far);
-            invViewMatrix = viewMatrix.Inverted();
-            invProjectionMatrix = projectionMatrix.Inverted();
             recalc = false;
         }
     }

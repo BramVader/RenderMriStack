@@ -7,14 +7,6 @@ namespace RenderMriStack
 {
     public partial class Form1 : Form
     {
-        private enum Mode
-        {
-            None,
-            SetSectionX,
-            SetSectionY,
-            SetSectionZ
-        }
-
         private readonly float[] _vertices =
         [
             -0.5f, -0.5f, -0.5f,    // 0               . 3 .
@@ -58,6 +50,7 @@ namespace RenderMriStack
         private Camera camera;
         private Texture texture;
         private Point lastPos;
+        private Vector3 curSlice = new(0f, 0f, 40f);
 
         private float angX, angY, mouseDist = 10f;
 
@@ -77,49 +70,13 @@ namespace RenderMriStack
             glControl1.Load += GlControl1_Load;
             glControl1.Resize += GlControl1_Resize;
             glControl1.Paint += GlControl1_Paint;
+            glControl1.MouseClick += GlControl1_MouseClick;
             glControl1.MouseMove += GlControl1_MouseMove;
-            glControl1.MouseDown += GlControl1_MouseDown;
-            glControl1.MouseUp += GlControl1_MouseUp;
             glControl1.MouseWheel += GlControl1_MouseWheel;
 
             densityCenterTrackbar.Scroll += DensityTrackbar_Scroll;
             densityWidthTrackbar.Scroll += DensityWidthTrackbar_Scroll;
-            mode = Mode.None;
         }
-
-        private Vector3i? GetVoxelPosition(Point screenPos)
-        {
-            // Re-render the scene in mode 1
-            // RGBA value will contain an integer value indicating the voxel position at that pixel
-            modelShader.SetFloat("mode", 1f);  // Render cube positions
-            GL.Disable(EnableCap.Blend);
-            GL.ClearColor(0.2f, 0.3f, 0.3f, 0.0f);
-            GL.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
-            GL.DrawElements(PrimitiveType.Triangles, _indices.Length, DrawElementsType.UnsignedInt, 0);
-
-            // Get the RGBA value at the given coordinate (note 0,0 is bottom left)
-            float[] pixels = new float[4];
-            GL.ReadPixels(screenPos.X, screenPos.Y, 1, 1, OpenTK.Graphics.OpenGL4.PixelFormat.Bgra, PixelType.Float, pixels);
-
-            if (pixels[3] != 0.0)   // Mouse cursor hit a voxel?
-            {
-                // Read an int32 using r, g, b and a
-                int r = (int)(pixels[2] * 255.5f);
-                int g = (int)(pixels[1] * 255.5f);
-                int b = (int)(pixels[0] * 255.5f);
-                // The bias of 0.004f is added to the alpha value 
-                int a = (int)((pixels[3] - 0.004f) * 255.5f);
-                int bgra = r | (g << 8) | (b << 16) | (a << 24);
-                curMouse = new Vector3i(
-                    bgra % texture.CubeSize.X,
-                    (bgra / texture.CubeSize.X) % texture.CubeSize.Y,
-                    bgra / texture.CubeSize.X / texture.CubeSize.Y
-                );
-            }
-
-            return default;
-        }
-
 
         private void DensityWidthTrackbar_Scroll(object? sender, EventArgs e)
         {
@@ -142,12 +99,9 @@ namespace RenderMriStack
             modelShader = new Shader("Shaders/model.vert", "Shaders/model.frag");
             modelShader.Use();
 
-            // VAO: GPU-object that describes the attributes (vertex-bindings)
             _vertexArrayObject = GL.GenVertexArray();
             GL.BindVertexArray(_vertexArrayObject);
 
-            // VBO: GPU-memory that holds the data
-            // BufferTarget.ArrayBuffer: Direct access to the data in the buffer, e.g. [x][y][z] [x][y][z] [x][y][z]...
             _vertexBufferObject = GL.GenBuffer();
             GL.BindBuffer(BufferTarget.ArrayBuffer, _vertexBufferObject);
             GL.BufferData(BufferTarget.ArrayBuffer, _vertices.Length * sizeof(float), _vertices, BufferUsageHint.StaticDraw);
@@ -196,26 +150,20 @@ namespace RenderMriStack
 
         private void GlControl1_Paint(object? sender, PaintEventArgs e)
         {
-            var a = "Hello".Select(it => Char.ToLower(it)).ToArray();
-            a = (from it in "Hello" select Char.ToLower(it)).ToArray();
-
             GL.BindVertexArray(_vertexArrayObject);
 
             texture.Use(TextureUnit.Texture0);
             modelShader.Use();
 
-            GL.ClearColor(0.2f, 0.3f, 0.3f, 1.0f);
-            GL.Enable(EnableCap.Blend);
             modelShader.SetMatrix4("model", Matrix4.CreateScale(physicalCubeSize));
             modelShader.SetMatrix4("view", camera.ViewMatrix);
             modelShader.SetMatrix4("projection", camera.ProjectionMatrix);
             modelShader.SetVector3("from", camera.From);
             modelShader.SetVector4("size", texture.CubeSize);
             modelShader.SetVector3("physicalSize", physicalCubeSize);
-            modelShader.SetFloat("curSlice", curPos.Z);
+            modelShader.SetVector3("curSlice", curSlice);
             modelShader.SetFloat("density.center", densityCenterTrackbar.Value / 255f);
             modelShader.SetFloat("density.width", densityWidthTrackbar.Value / 255f);
-            modelShader.SetFloat("mode", 0f);  // Normal rendering
 
             GL.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
             GL.DrawElements(PrimitiveType.Triangles, _indices.Length, DrawElementsType.UnsignedInt, 0);
@@ -227,6 +175,11 @@ namespace RenderMriStack
         private void GlControl1_MouseWheel(object? sender, MouseEventArgs e)
         {
             camera.Fov -= e.Delta * 0.01f;
+            glControl1.Invalidate();
+        }
+
+        private void GlControl1_MouseClick(object? sender, MouseEventArgs e)
+        {
             glControl1.Invalidate();
         }
 
@@ -253,29 +206,35 @@ namespace RenderMriStack
             {
                 lastPos = new Point(e.Location.X, e.Location.Y);
 
-                if (e.Button == MouseButtons.Left)
-                {
+                // Read the ray-marched voxel depth at the mouse pixel.
+                float depthComponent = 0f;
+                GL.ReadPixels(lastPos.X, glControl1.Size.Height - lastPos.Y - 1, 1, 1, OpenTK.Graphics.OpenGL4.PixelFormat.DepthComponent, PixelType.Float, ref depthComponent);
 
-                    if (curMouse != curPos)
-                    {
-                        Text = $"{curMouse.X} {curMouse.Y} {curMouse.Z}";
-                        if (curMouse.Z != curPos.Z) glControl1.Invalidate();
-                        curPos = curMouse;
-                    }
+                if (depthComponent < 0.999999f)
+                {
+                    float pixelX = lastPos.X + 0.5f;
+                    float pixelY = glControl1.Size.Height - lastPos.Y - 0.5f;
+                    var pos = camera.Unproject(new Vector2(
+                        pixelX * 2f / glControl1.Size.Width - 1f,
+                        pixelY * 2f / glControl1.Size.Height - 1f
+                    ), depthComponent);
+
+                    var voxelPos = new Vector3i(
+                        Math.Clamp((int)MathF.Floor((pos.X / physicalCubeSize.X + 0.5f) * texture.CubeSize.X), 0, texture.CubeSize.X - 1),
+                        Math.Clamp((int)MathF.Floor((pos.Y / physicalCubeSize.Y + 0.5f) * texture.CubeSize.Y), 0, texture.CubeSize.Y - 1),
+                        Math.Clamp((int)MathF.Floor((pos.Z / physicalCubeSize.Z + 0.5f) * texture.CubeSize.Z), 0, texture.CubeSize.Z - 1)
+                    );
+                    curSlice = new Vector3(voxelPos.X, voxelPos.Y, voxelPos.Z);
+                    Text = $"Depth: {depthComponent:0.0000000000000}, Pos: {pos.X:0.000000}, {pos.Y:0.000000}, {pos.Z:0.000000} - Voxel: {voxelPos.X}, {voxelPos.Y}, {voxelPos.Z}";
                 }
+                else
+                {
+                    curSlice = new Vector3(-1f);
+                    Text = "";
+                }
+                glControl1.Invalidate();
             }
         }
-
-        private void GlControl1_MouseDown(object? sender, MouseEventArgs e)
-        {
-            throw new NotImplementedException();
-        }
-
-        private void GlControl1_MouseUp(object? sender, MouseEventArgs e)
-        {
-            throw new NotImplementedException();
-        }
-
 
         private Color[] colors = [
             Color.FromArgb(255, 0, 0),
@@ -334,9 +293,6 @@ namespace RenderMriStack
 
         public Color mouseColor;
         private float distAtMouse;
-        private Vector3i curMouse;
-        private Vector3i curPos;
-        private Mode mode;
 
         private List<Point[]> FindContours()
         {
@@ -433,54 +389,5 @@ namespace RenderMriStack
             }
             return data;
         }
-
-        private void SetSectionX_Click(object sender, EventArgs e)
-        {
-            if (mode == Mode.SetSectionX)
-            {
-                mode = Mode.None;
-                setSectionX.BackColor = SystemColors.ButtonFace;
-            }
-            else
-            {
-                mode = Mode.SetSectionX;
-                setSectionX.BackColor = Color.Yellow;
-                setSectionY.BackColor = SystemColors.ButtonFace;
-                setSectionZ.BackColor = SystemColors.ButtonFace;
-            }
-        }
-
-        private void SetSectionY_Click(object sender, EventArgs e)
-        {
-            if (mode == Mode.SetSectionY)
-            {
-                mode = Mode.None;
-                setSectionY.BackColor = SystemColors.ButtonFace;
-            }
-            else
-            {
-                mode = Mode.SetSectionY;
-                setSectionX.BackColor = SystemColors.ButtonFace;
-                setSectionY.BackColor = Color.Yellow;
-                setSectionZ.BackColor = SystemColors.ButtonFace;
-            }
-        }
-
-        private void SetSectionZ_Click(object sender, EventArgs e)
-        {
-            if (mode == Mode.SetSectionZ)
-            {
-                mode = Mode.None;
-                setSectionZ.BackColor = SystemColors.ButtonFace;
-            }
-            else
-            {
-                mode = Mode.SetSectionZ;
-                setSectionX.BackColor = SystemColors.ButtonFace;
-                setSectionY.BackColor = SystemColors.ButtonFace;
-                setSectionZ.BackColor = Color.Yellow;
-            }
-        }
-
     }
 }

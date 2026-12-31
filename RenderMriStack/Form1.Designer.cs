@@ -157,7 +157,7 @@
             setSectionZ.Click += SetSectionZ_Click;
             // 
             // setSectionY
-            // 
+            //  
             setSectionY.Location = new Point(533, 29);
             setSectionY.Name = "setSectionY";
             setSectionY.Size = new Size(42, 43);
@@ -217,6 +217,21 @@
             ((System.ComponentModel.ISupportInitialize)densityWidthTrackbar).EndInit();
             ((System.ComponentModel.ISupportInitialize)densityCenterTrackbar).EndInit();
             ResumeLayout(false);
+        }
+
+        private void SetSectionZ_Click(object sender, EventArgs e)
+        {
+            throw new NotImplementedException();
+        }
+
+        private void SetSectionY_Click(object sender, EventArgs e)
+        {
+            throw new NotImplementedException();
+        }
+
+        private void SetSectionX_Click(object sender, EventArgs e)
+        {
+            throw new NotImplementedException();
         }
 
         #endregion
